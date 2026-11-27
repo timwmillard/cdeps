@@ -158,6 +158,27 @@ local function glob_match(pattern, path)
   return path:match(glob_to_pat(pattern)) ~= nil
 end
 
+-- Does a `files` list have any positive (non-`!`) pattern?
+local function has_includes(globs)
+  for _, g in ipairs(globs or {}) do
+    if g:sub(1, 1) ~= "!" then return true end
+  end
+  return false
+end
+
+-- gitignore-style selection over a `files` list: patterns apply in order and
+-- the last one matching `path` wins; a `!` prefix excludes. A path no pattern
+-- matches is kept only when the list has no includes at all, so
+-- `{ "!doc/**" }` means "everything except doc/".
+local function files_select(globs, path)
+  local keep = not has_includes(globs)
+  for _, g in ipairs(globs) do
+    local neg = g:sub(1, 1) == "!"
+    if glob_match(neg and g:sub(2) or g, path) then keep = not neg end
+  end
+  return keep
+end
+
 --==========================================================================--
 -- Cache & config locations
 --==========================================================================--
@@ -335,11 +356,19 @@ local function is_pinned(s)
   return s.commit ~= nil or s.tag ~= nil or s.version ~= nil
 end
 
--- Compare two glob lists as order-independent sets (nil == empty). Used by sync
--- to notice when deps.lua's `files` filter changed since the lock was written.
+-- Compare two glob lists (nil == empty). Used by sync to notice when deps.lua's
+-- `files` filter changed since the lock was written. Order-independent sets,
+-- unless a `!` exclude is present — then last-match-wins makes order matter.
 local function same_globs(a, b)
   a, b = a or {}, b or {}
   if #a ~= #b then return false end
+  local ordered = false
+  for _, g in ipairs(a) do if g:sub(1, 1) == "!" then ordered = true end end
+  for _, g in ipairs(b) do if g:sub(1, 1) == "!" then ordered = true end end
+  if ordered then
+    for i = 1, #a do if a[i] ~= b[i] then return false end end
+    return true
+  end
   local set = {}
   for _, g in ipairs(a) do set[g] = (set[g] or 0) + 1 end
   for _, g in ipairs(b) do
@@ -517,22 +546,16 @@ local function plan_outputs(s, root)
   local outputs, seen = {}, {}
   local all = fs.walk(root)
   local has_files = s.files and #s.files > 0
-  local function add(rel)
-    if seen[rel] then return end
-    seen[rel] = true
-    -- flatten only applies when picking loose files; a whole-tree vendor (no
-    -- `files`) always mirrors the tree, else nested files collide on basename.
-    local out = (has_files and s.flatten) and basename(rel) or rel
-    outputs[#outputs + 1] = { target = join(s.dest, out), src = join(root, rel), rel = rel }
-  end
-  if has_files then
-    for _, pat in ipairs(s.files) do
-      for _, rel in ipairs(all) do
-        if glob_match(pat, rel) then add(rel) end
-      end
+  -- flatten only applies when picking loose files; a whole-tree vendor (no
+  -- `files`, or only `!` excludes) mirrors the tree, else nested files collide
+  -- on basename.
+  local flat = s.flatten and has_includes(s.files)
+  for _, rel in ipairs(all) do
+    if not seen[rel] and (not has_files or files_select(s.files, rel)) then
+      seen[rel] = true
+      local out = flat and basename(rel) or rel
+      outputs[#outputs + 1] = { target = join(s.dest, out), src = join(root, rel), rel = rel }
     end
-  else
-    for _, rel in ipairs(all) do add(rel) end
   end
   table.sort(outputs, function(a, b) return a.target < b.target end)
   return outputs

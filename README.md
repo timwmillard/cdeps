@@ -95,6 +95,11 @@ return {
   { "recp/cglm", tag = "v0.9.4", files = { "include/**" } },
   { "g-truc/glm", commit = "0af55cc" },     -- no files -> whole repo into deps/glm
 
+  -- `!` excludes (gitignore-style: in order, last match wins). A list of only
+  -- `!` patterns means "everything except these".
+  { "lua/lua", files = { "*.c", "*.h", "!lua.c", "!luac.c" } },
+  { "nothings/stb", files = { "!tests/**", "!tools/**" } },
+
   -- full url override (non-github host)
   { url = "https://gitlab.com/bztsrc/jsonc.git", files = { "jsonc.c" } },
 
@@ -119,7 +124,7 @@ return {
 | `name`         | dep identity: lock key + CLI handle + default `<dir>/<name>` dir. **Must be unique** across entries (two entries from one repo each need their own `name`). | repo name (git) / repo segment of a GitHub archive URL / filename stem |
 | `branch`/`tag`/`commit`/`version` | the pin (`version` = semver)      | remote default branch HEAD     |
 | `dev`          | local-dev override: copy from this local folder instead of fetching (keeps the declared source as identity) | off (fetch remotely) |
-| `files`        | glob filter (`**`, `*`); keep only matches           | keep everything                |
+| `files`        | glob filter (`**`, `*`, `?`); keep only matches. `!pat` excludes; patterns apply in order, last match wins; only-`!` lists keep everything else | keep everything                |
 | `dir`          | base dir for *this* entry; overrides `config.dir`, still feeds `subdir`/`name` | `config.dir` (or `.`)          |
 | `subdir`       | folder name under `dir` for this dep; `""` flattens into `<dir>/` directly | the dep's `name`               |
 | `flatten`      | `true` keeps only the basename; `false` preserves matched files' subdir paths | `false` (or `config.flatten`) |

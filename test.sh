@@ -75,4 +75,27 @@ echo "// base v2" > "$DEVSRC/lib/base.h"
 grep -q "v2" deps/base.h            || { echo "FAIL: dev edit did not resync"; exit 1; }
 "$CDEPS" verify                     # must pass (dev entries are skipped, not hashed)
 
+echo "# files: ! excludes (no network)"
+rm -rf deps deps.lock
+mkdir -p "$DEVSRC/lib/internal" "$DEVSRC/doc"
+echo "// impl" > "$DEVSRC/lib/internal/impl.h"
+echo "// keep" > "$DEVSRC/lib/internal/keep.h"
+echo "docs"    > "$DEVSRC/doc/index.md"
+cat > deps.lua <<EOF
+return {
+  config = { dir = "deps" },
+  -- include, exclude, re-include: the last matching pattern wins
+  { "you/a", dev = "$DEVSRC", files = { "lib/**", "!lib/internal/**", "lib/internal/keep.h" } },
+  -- exclude-only: everything except doc/
+  { "you/b", dev = "$DEVSRC", files = { "!doc/**" } },
+}
+EOF
+"$CDEPS" install
+test -f deps/a/lib/base.h            || { echo "FAIL: include missing"; exit 1; }
+test ! -f deps/a/lib/internal/impl.h || { echo "FAIL: ! exclude not applied"; exit 1; }
+test -f deps/a/lib/internal/keep.h   || { echo "FAIL: re-include after ! not applied"; exit 1; }
+test ! -e deps/a/doc                 || { echo "FAIL: unmatched file vendored"; exit 1; }
+test -f deps/b/lib/internal/impl.h   || { echo "FAIL: exclude-only dropped a kept file"; exit 1; }
+test ! -e deps/b/doc                 || { echo "FAIL: exclude-only did not exclude"; exit 1; }
+
 echo "ALL OK"
